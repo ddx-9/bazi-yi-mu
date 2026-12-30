@@ -640,5 +640,121 @@
   })();
 
   </script>
+<!-- Muse upgrade 2026-12-30: daily notes, streak, export/import -->
+<style>
+  .p81-note{margin-top:1rem}
+  .p81-note label{display:block;font-size:.85rem;color:var(--accent);margin-bottom:.4rem}
+  .p81-note textarea{width:100%;min-height:84px;resize:vertical;background:rgba(255,255,255,.04);border:1px solid rgba(82,183,136,.3);border-radius:12px;color:var(--text);padding:.8rem .9rem;font-family:inherit;font-size:.95rem;line-height:1.6}
+  .p81-note textarea:focus{outline:none;border-color:var(--accent)}
+  .p81-note-meta{display:flex;justify-content:space-between;font-size:.78rem;color:var(--muted);margin-top:.35rem}
+  .p81-tools{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:1rem}
+  .p81-tools button{background:transparent;border:1px solid rgba(82,183,136,.35);color:var(--accent);padding:.45rem 1rem;border-radius:999px;font-size:.85rem;cursor:pointer;font-family:inherit}
+  .p81-notes{margin-top:1rem}
+  .p81-notes summary{cursor:pointer;color:var(--accent);font-size:.9rem;list-style:none}
+  .p81-notes summary::-webkit-details-marker{display:none}
+  .p81-note-item{background:rgba(255,255,255,.03);border-radius:10px;padding:.7rem .9rem;margin-top:.6rem;font-size:.9rem;color:#d1d5db;white-space:pre-wrap;word-break:break-word}
+  .p81-note-item b{color:var(--accent);display:block;margin-bottom:.2rem;font-size:.8rem}
+</style>
+<script>
+(function(){
+  var START=new Date(2026,10,18), DAY=864e5;
+  var DONE_KEY='p81_done', NOTES_KEY='p81_notes';
+  function load(k){ try{return JSON.parse(localStorage.getItem(k)||'{}')}catch(e){return{}} }
+  function save(k,v){ try{localStorage.setItem(k,JSON.stringify(v))}catch(e){} }
+  var now=new Date(), t0=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var idx=Math.round((t0-START)/DAY);
+  var cur=Math.min(Math.max(idx,0),80);
+  function fmt(i){ var d=new Date(START.getTime()+i*DAY); return (d.getMonth()+1)+'月'+d.getDate()+'日'; }
+  function streak(){
+    var done=load(DONE_KEY), s=0, i=done[cur]?cur:cur-1;
+    while(i>=0&&done[i]){s++;i--;}
+    return s;
+  }
+  function renderNotes(){
+    var box=document.getElementById('p81-notes-list');
+    var count=document.getElementById('p81-notes-count');
+    if(!box) return;
+    var notes=load(NOTES_KEY);
+    var keys=Object.keys(notes).filter(function(k){return notes[k]&&notes[k].trim()}).sort(function(a,b){return b-a});
+    count.textContent=keys.length;
+    box.innerHTML=keys.length?keys.map(function(k){
+      var div=document.createElement('div');
+      div.className='p81-note-item';
+      var b=document.createElement('b'); b.textContent=fmt(+k)+' · 第 '+(+k+1)+' 天';
+      div.appendChild(b);
+      div.appendChild(document.createTextNode(notes[k]));
+      return div.outerHTML;
+    }).join(''):'<div class="p81-note-item">还没有记录。今天写下第一条吧。</div>';
+  }
+  function build(){
+    var plan=document.getElementById('plan81');
+    if(!plan||document.getElementById('p81-note-box')) return;
+    var today=plan.querySelector('.plan81-today');
+    var box=document.createElement('div');
+    box.className='p81-note'; box.id='p81-note-box';
+    box.innerHTML='<label for="p81-note-input">今天的记录（写下来才算数）</label>'
+      +'<textarea id="p81-note-input" placeholder="比如今天写下的三项能力、完成小事的感受、明天想做的事…"></textarea>'
+      +'<div class="p81-note-meta"><span id="p81-note-saved">自动保存到本机</span><span id="p81-note-count">0 字</span></div>';
+    today.parentNode.insertBefore(box,today.nextSibling);
+    var input=document.getElementById('p81-note-input');
+    var notes=load(NOTES_KEY);
+    input.value=notes[cur]||'';
+    function sync(){
+      document.getElementById('p81-note-count').textContent=input.value.length+' 字';
+    }
+    sync();
+    var timer=null;
+    input.addEventListener('input',function(){
+      sync();
+      clearTimeout(timer);
+      timer=setTimeout(function(){
+        var n=load(NOTES_KEY);
+        if(input.value.trim()) n[cur]=input.value; else delete n[cur];
+        save(NOTES_KEY,n);
+        document.getElementById('p81-note-saved').textContent='已保存 · '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+        renderNotes();
+      },400);
+    });
+    var tools=document.createElement('div');
+    tools.className='p81-tools';
+    tools.innerHTML='<button type="button" id="p81-export">导出记录</button>'
+      +'<button type="button" id="p81-import">导入记录</button>'
+      +'<input type="file" id="p81-import-file" accept="application/json" style="display:none">';
+    plan.appendChild(tools);
+    var details=document.createElement('details');
+    details.className='p81-notes';
+    details.innerHTML='<summary>我的记录（<span id="p81-notes-count">0</span> 条）▾</summary><div id="p81-notes-list"></div>';
+    plan.appendChild(details);
+    document.getElementById('p81-export').onclick=function(){
+      var data={}; data[DONE_KEY]=localStorage.getItem(DONE_KEY); data[NOTES_KEY]=localStorage.getItem(NOTES_KEY);
+      var blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+      var a=document.createElement('a');
+      a.href=URL.createObjectURL(blob); a.download='plan81-backup.json'; a.click();
+      setTimeout(function(){URL.revokeObjectURL(a.href)},2000);
+    };
+    var file=document.getElementById('p81-import-file');
+    document.getElementById('p81-import').onclick=function(){file.click()};
+    file.onchange=function(){
+      if(!file.files[0]) return;
+      var reader=new FileReader();
+      reader.onload=function(){
+        try{
+          var data=JSON.parse(reader.result);
+          Object.keys(data).forEach(function(k){ if(data[k]!=null) localStorage.setItem(k,data[k]); });
+          alert('记录已导入，页面将刷新。'); location.reload();
+        }catch(e){ alert('导入失败：文件格式不对。'); }
+      };
+      reader.readAsText(file.files[0]);
+    };
+    var sub=document.getElementById('p81-sub');
+    var s=streak();
+    if(sub&&s>0) sub.textContent+=' · 连续完成 '+s+' 天';
+    renderNotes();
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',build);
+  else build();
+})();
+</script>
+
 </body>
 </html>
